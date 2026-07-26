@@ -27,7 +27,8 @@ A physics-based destruction game inspired by Angry Birds, built from scratch in 
 |------|--------|
 | Mouse | Aim & launch |
 | R | Restart level |
-| Esc | Exit level |
+| Esc | Exit Game |
+| Esc(in game) | Pause the Game |
 | Enter | Continue after winning |
 | E | Special ability for birds |
 
