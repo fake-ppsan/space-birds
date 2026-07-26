@@ -12,6 +12,8 @@ from ui.end_screen import draw_end_screen
 from core.score_manager import ScoreManager
 from core.constants import *
 import core.particle_manager as particle_manager
+from ui.menus.main_menu import MainMenu
+from ui.menus.pause_menu import PauseMenu
 
 
 
@@ -22,10 +24,21 @@ def main():
     pygame.init()
     pygame.mixer.init()
     screen = pygame.display.set_mode((WIDTH, HEIGHT))
+    main_menu = MainMenu(screen)  # Create the main menu instance
+
+    pause_menu = PauseMenu(screen)  # Create the pause menu instance
+
+    skip_menu = "--skip-menu" in sys.argv  # Check if the skip menu argument is present
+    if skip_menu:
+        main_menu.active = False  # Skip the menu and go directly to the game
+        game_state = "playing"
+    else:
+        game_state = "main_menu"  # Start with the main menu
     pygame.display.set_caption("Space Birds")
     clock = pygame.time.Clock()
     gradient = pygame.Surface((WIDTH, HEIGHT))
     score_manager = ScoreManager()  # Initialize the ScoreManager
+
     
     for y in range(HEIGHT):
 
@@ -44,8 +57,8 @@ def main():
     debug_font = pygame.font.SysFont('consolas', 16)
 
     
-    win_sound = pygame.mixer.Sound(os.path.join("space-birds", "assets", "sounds", "win.wav"))
-    lose_sound = pygame.mixer.Sound(os.path.join("space-birds", "assets", "sounds", "lose.wav"))
+    win_sound = pygame.mixer.Sound(os.path.join(SOUNDS, "win.wav"))
+    lose_sound = pygame.mixer.Sound(os.path.join(SOUNDS, "lose.wav"))
 
 
     from entities.birds.bird import create_bird
@@ -570,306 +583,362 @@ def main():
     while running:
         dt = clock.tick(FPS) / 1000.0
         dt = min(dt, 1 / 30.0)  # Limit the maximum delta time to avoid instability
+
+        mouse_pos = pygame.mouse.get_pos()
+        
         
 
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
-            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                mouse_world = camera.screen_to_world(event.pos)
-                if active_bird is None:
-                    # try to pick up an unlaunched bird at the sling
-                    picked = None
-                    for b in birds:
-                        if getattr(b, 'launched', False):
-                            continue
-                        try:
-                            dx = mouse_world[0] - b.body.position.x
-                            dy = mouse_world[1] - b.body.position.y
-                            dist = (dx * dx + dy * dy) ** 0.5
-                            if dist <= getattr(b, 'radius', 20):
-                                picked = b
-                                break
-                        except Exception:
-                            continue
-                    if picked is not None:
-                        active_bird = picked
-                        active_bird.try_grab(mouse_world)
-                else:
-                    active_bird.try_grab(mouse_world)
-            elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
-                if active_bird is not None:
-                    attempt_launch(active_bird)
-                    camera.set_follow_target(active_bird)
-            elif event.type == pygame.KEYDOWN and event.key == pygame.K_e:
-                if active_bird is not None and getattr(active_bird, 'variant', None) == 'exploder' and active_bird.launched and not getattr(active_bird, 'exploded', False):
-                    blast_focus = None
-                    if active_bird.body is not None:
-                        blast_focus = (active_bird.body.position.x, active_bird.body.position.y)
-                    active_bird.explode()
-                    begin_destruction_view(blast_focus)
-                    if active_bird in birds:
-                        birds.remove(active_bird)
-                    active_bird = None
-
-                    if bird_count > 0:
-                        schedule_spawn()
-                # If awaiting next level, render a persistent overlay and skip updates
-            # Advance to next level when Enter is pressed after winning
-            elif event.type == pygame.KEYDOWN and (event.key == pygame.K_RETURN or event.key == pygame.K_KP_ENTER):
-                if awaiting_next_level and level_won:
-                    # compute next level index
-                    try:
-                        next_level = current_level + 1
-                    except Exception:
-                        next_level = 2
-                    if next_level > LEVEL_COUNT:
-                        # no more levels; quit
-                        running = False
-                    else:
-                        # restart the process with next level index to get a clean state
-                        python = sys.executable
-                        os.execv(python, [python, __file__, str(next_level)])
-
-            
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                running = False
+                if game_state == "main_menu":
+                    running = False  # Exit the game from the main menu
+                elif game_state == "playing":
+                    pause_menu.active = not pause_menu.active  # Toggle pause menu
+                    game_state = "paused" if pause_menu.active else "playing"  # Update game state based on pause menu
+
+            if game_state == "paused":
+                # Handle pause menu events
+                result = pause_menu.handle_event(event)
+                if result == "resume_game":
+                    pause_menu.active = False
+                    game_state = "playing"
+                elif result == "return_to_main_menu":
+                    python = sys.executable
+                    os.execv(python, [python, __file__, str(current_level)])
             
-            elif event.type == pygame.KEYDOWN and event.key == pygame.K_r:
-                # restart the current level
-                python = sys.executable
-                os.execv(python, [python, __file__, str(current_level)])
-
-        # If awaiting next level, render a persistent overlay and skip updates
-        if awaiting_next_level:
-            
-            screen.fill((0, 0, 0))
-            screen.blit(gradient, (0, 0))
-            
-            draw_world()
-            draw_hud(screen, current_level, bird_count, len(enemies), score_manager.score)
-            draw_end_screen(screen, level_won, bird_count, score_manager.score)
-
-            pygame.display.flip()
-            # Skip the rest of the frame, keep waiting for Enter
-            continue
-
-        if not awaiting_next_level and level_lost:
-            # Level lost, show end screen and wait for exit
-
-            screen.fill((0, 0, 0))
-            screen.blit(gradient, (0, 0))
-            draw_world()
-            draw_hud(screen, current_level, bird_count, len(enemies), score_manager.score)
-            draw_end_screen(screen, level_won, bird_count, score_manager.score)
-
-            pygame.display.flip()
-            continue
-
-        # Update birds and spawn new ones when allowed
-        for current_bird in birds[:]:
-            speed = (current_bird.body.velocity.x ** 2 + current_bird.body.velocity.y ** 2) ** 0.5
-            x, y = current_bird.body.position
-            offscreen = (
-                x < -OFFSCREEN_MARGIN
-                or x > WIDTH + OFFSCREEN_MARGIN
-                or y < -OFFSCREEN_MARGIN
-                or y > HEIGHT + OFFSCREEN_MARGIN
-            )
-                # Previously we auto-scheduled spawns when bird slowed; that logic
-                # is removed to avoid spawning during destruction. Spawns are now
-                # reserved and only created after the destruction camera completes.
-            if current_bird.launched and (offscreen or speed <= BIRD_REMOVE_SPEED):
-                removed_focus = None
-                if current_bird.body is not None:
-                    removed_focus = (current_bird.body.position.x, current_bird.body.position.y)
-                # focus camera on level-defined destruction focus point and hold
-                begin_destruction_view(destruction_focus)
-                current_bird.remove()
-                birds.remove(current_bird)
-                if current_bird is active_bird:
-                    active_bird = None
-                    if bird_count > 0:
-                        # reserve a spawn but do not create it until destruction cam ends
-                        schedule_spawn()
-                    else:
-                        start_resolution_delay(removed_focus)
-
-        if active_bird is not None and active_bird not in birds and bird_count > 0:
-            # delay spawn when recovering active_bird to avoid snapping camera
-            schedule_spawn()
-
-        # remove destroyed blocks and enemies from lists before drawing
-        for b in blocks[:]:
-            if getattr(b, 'removed', False):
-                try:
-                    # subtle shake on block destruction
-                    camera.shake(6.0, 0.18)
-                except Exception:
-                    pass
-                blocks.remove(b)
-        for e in enemies[:]:
-            if getattr(e, 'removed', False):
-                try:
-                    # slightly stronger shake on enemy destruction
-                    camera.shake(8.0, 0.22)
-                except Exception:
-                    pass
-                enemies.remove(e)
-                enemies_destroyed += 1
+            if game_state == "main_menu":
+                # Handle main menu events
+                result = main_menu.handle_event(event)
                 
-        for t in tnts[:]:
-            if getattr(t, 'removed', False):
-                try:
-                    # TNT explosion stronger shake if it exploded
-                    if getattr(t, 'exploded', False):
-                        camera.shake(18.0, 0.45)
+                if result == "start_game":
+                    game_state = "playing"
+
+            elif game_state == "playing":
+                # Handle game events
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    mouse_world = camera.screen_to_world(event.pos)
+                    if active_bird is None:
+                        # try to pick up an unlaunched bird at the sling
+                        picked = None
+                        for b in birds:
+                            if getattr(b, 'launched', False):
+                                continue
+                            try:
+                                dx = mouse_world[0] - b.body.position.x
+                                dy = mouse_world[1] - b.body.position.y
+                                dist = (dx * dx + dy * dy) ** 0.5
+                                if dist <= getattr(b, 'radius', 20):
+                                    picked = b
+                                    break
+                            except Exception:
+                                continue
+                        if picked is not None:
+                            active_bird = picked
+                            active_bird.try_grab(mouse_world)
                     else:
-                        camera.shake(10.0, 0.25)
+                        active_bird.try_grab(mouse_world)
+                elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                    if active_bird is not None:
+                        attempt_launch(active_bird)
+                        camera.set_follow_target(active_bird)
+                
+                
+                elif event.type == pygame.KEYDOWN and event.key == pygame.K_e:
+                    if active_bird is not None and getattr(active_bird, 'variant', None) == 'exploder' and active_bird.launched and not getattr(active_bird, 'exploded', False):
+                        blast_focus = None
+                        if active_bird.body is not None:
+                            blast_focus = (active_bird.body.position.x, active_bird.body.position.y)
+                        active_bird.explode()
+                        begin_destruction_view(blast_focus)
+                        if active_bird in birds:
+                            birds.remove(active_bird)
+                        active_bird = None
+
+                        if bird_count > 0:
+                            schedule_spawn()
+                    # If awaiting next level, render a persistent overlay and skip updates
+                # Advance to next level when Enter is pressed after winning
+                elif event.type == pygame.KEYDOWN and (event.key == pygame.K_RETURN or event.key == pygame.K_KP_ENTER):
+                    if awaiting_next_level and level_won:
+                        # compute next level index
+                        try:
+                            next_level = current_level + 1
+                        except Exception:
+                            next_level = 2
+                        if next_level > LEVEL_COUNT:
+                            # no more levels; quit
+                            running = False
+                        else:
+                            # restart the process with next level index to get a clean state
+                            python = sys.executable
+                            os.execv(python, [python, __file__, str(next_level), "--skip-menu"])
+
+                
+                
+                elif event.type == pygame.KEYDOWN and event.key == pygame.K_r:
+                    # restart the current level
+                    python = sys.executable
+                    os.execv(python, [python, __file__, str(current_level), "--skip-menu"])
+                
+        
+        if game_state == "main_menu":
+            main_menu.update(mouse_pos)
+            screen.fill((0, 0, 0))
+            main_menu.draw(screen, dt)
+            pygame.display.flip()
+            continue
+
+        if game_state == "paused":
+            pause_menu.update(mouse_pos)
+            screen.fill((0, 0, 0))
+            screen.blit(gradient, (0, 0))
+            draw_world()
+            draw_hud(screen, current_level, bird_count, len(enemies), score_manager.score)
+            pause_menu.draw(screen, dt)
+            pygame.display.flip()
+            continue
+
+
+
+        elif game_state == "playing":      
+
+
+                
+            # If awaiting next level, render a persistent overlay and skip updates
+            if awaiting_next_level:
+                if game_state == "main_menu":
+                    main_menu.draw(screen, dt)
+                screen.fill((0, 0, 0))
+                screen.blit(gradient, (0, 0))
+                
+                draw_world()
+                draw_hud(screen, current_level, bird_count, len(enemies), score_manager.score)
+                draw_end_screen(screen, level_won, bird_count, score_manager.score)
+
+                pygame.display.flip()
+                # Skip the rest of the frame, keep waiting for Enter
+                continue
+
+            if not awaiting_next_level and level_lost:
+                # Level lost, show end screen and wait for exit
+
+                screen.fill((0, 0, 0))
+                screen.blit(gradient, (0, 0))
+                draw_world()
+                draw_hud(screen, current_level, bird_count, len(enemies), score_manager.score)
+                draw_end_screen(screen, level_won, bird_count, score_manager.score)
+
+                pygame.display.flip()
+                continue
+
+            # Update birds and spawn new ones when allowed
+            for current_bird in birds[:]:
+                speed = (current_bird.body.velocity.x ** 2 + current_bird.body.velocity.y ** 2) ** 0.5
+                x, y = current_bird.body.position
+                offscreen = (
+                    x < -OFFSCREEN_MARGIN
+                    or x > WIDTH + OFFSCREEN_MARGIN
+                    or y < -OFFSCREEN_MARGIN
+                    or y > HEIGHT + OFFSCREEN_MARGIN
+                )
+                    # Previously we auto-scheduled spawns when bird slowed; that logic
+                    # is removed to avoid spawning during destruction. Spawns are now
+                    # reserved and only created after the destruction camera completes.
+                if current_bird.launched and (offscreen or speed <= BIRD_REMOVE_SPEED):
+                    removed_focus = None
+                    if current_bird.body is not None:
+                        removed_focus = (current_bird.body.position.x, current_bird.body.position.y)
+                    # focus camera on level-defined destruction focus point and hold
+                    begin_destruction_view(destruction_focus)
+                    current_bird.remove()
+                    birds.remove(current_bird)
+                    if current_bird is active_bird:
+                        active_bird = None
+                        if bird_count > 0:
+                            # reserve a spawn but do not create it until destruction cam ends
+                            schedule_spawn()
+                        else:
+                            start_resolution_delay(removed_focus)
+
+            if active_bird is not None and active_bird not in birds and bird_count > 0:
+                # delay spawn when recovering active_bird to avoid snapping camera
+                schedule_spawn()
+
+            # remove destroyed blocks and enemies from lists before drawing
+            for b in blocks[:]:
+                if getattr(b, 'removed', False):
+                    try:
+                        # subtle shake on block destruction
+                        camera.shake(6.0, 0.18)
+                    except Exception:
+                        pass
+                    blocks.remove(b)
+            for e in enemies[:]:
+                if getattr(e, 'removed', False):
+                    try:
+                        # slightly stronger shake on enemy destruction
+                        camera.shake(8.0, 0.22)
+                    except Exception:
+                        pass
+                    enemies.remove(e)
+                    enemies_destroyed += 1
+                    
+            for t in tnts[:]:
+                if getattr(t, 'removed', False):
+                    try:
+                        # TNT explosion stronger shake if it exploded
+                        if getattr(t, 'exploded', False):
+                            camera.shake(18.0, 0.45)
+                        else:
+                            camera.shake(10.0, 0.25)
+                    except Exception:
+                        pass
+                    tnts.remove(t)
+
+            if not resolution_pending and bird_count <= 0 and not birds:
+                start_resolution_delay(resolution_focus or (camera.last_focus_x, camera.last_focus_y))
+
+            if not resolution_pending and len(enemies) == 0:
+                start_resolution_delay(resolution_focus or (camera.last_focus_x, camera.last_focus_y))
+
+            if resolution_pending:
+                winloss_check_delay += dt
+                if winloss_check_delay >= winloss_check_duration:
+                    finish_level(len(enemies) == 0)
+
+            # Update dragging state for the active bird
+            if active_bird is not None and active_bird.dragging:
+                mouse_pos = camera.screen_to_world(pygame.mouse.get_pos())
+                active_bird.update_drag(mouse_pos)
+
+            # Snapshot bird speed before physics runs so quick bird can preserve momentum in special modes.
+            for entity in birds:
+                body = getattr(entity, 'body', None)
+                if body is None:
+                    continue
+                entity._pre_step_speed = (body.velocity.x ** 2 + body.velocity.y ** 2) ** 0.5
+
+            # decrement any per-bird launch grace timers
+            for b in birds:
+                if hasattr(b, 'launch_grace_remaining'):
+                    try:
+                        b.launch_grace_remaining = max(0.0, b.launch_grace_remaining - dt)
+                    except Exception:
+                        b.launch_grace_remaining = 0.0
+
+            # Update physics
+            space.step(dt)
+            motion_time += dt
+
+            # Fake rolling friction: only damp entities while they are actually touching ground.
+            for entity_list in (birds, blocks, enemies, tnts):
+                for entity in entity_list:
+                    body = getattr(entity, 'body', None)
+                    if body is None or body.body_type != pymunk.Body.DYNAMIC:
+                        continue
+                    if not getattr(entity, 'on_ground', False):
+                        continue
+
+                    vx, vy = body.velocity
+                    body.velocity = (vx * ROLLING_FRICTION, vy)
+                    body.angular_velocity *= ROLLING_FRICTION
+
+                    if abs(body.velocity.x) < 1.0:
+                        body.velocity = (0, body.velocity.y)
+                    if abs(body.angular_velocity) < 0.5:
+                        body.angular_velocity = 0
+
+            # Air drag and wind: only apply while airborne, and normal birds ignore both.
+            wind_x = math.sin(motion_time * 0.7) * WIND_STRENGTH
+            for entity_list in (birds, blocks, enemies, tnts):
+                for entity in entity_list:
+                    body = getattr(entity, 'body', None)
+                    if body is None or body.body_type != pymunk.Body.DYNAMIC:
+                        continue
+                    if getattr(entity, 'on_ground', False):
+                        continue
+
+                    if getattr(entity, 'variant', None) == 'normal':
+                        continue
+
+                    if getattr(entity, 'variant', None) == 'quick' and hasattr(entity, 'should_ignore_air_drag') and entity.should_ignore_air_drag():
+                        continue
+
+                    vx, vy = body.velocity
+                    body.velocity = ((vx * AIR_DRAG) + (wind_x * dt), vy * AIR_DRAG)
+
+            # Quick bird momentum preservation: in meteor/comet mode, collisions should not bleed speed much.
+            for entity in birds:
+                body = getattr(entity, 'body', None)
+                if body is None or getattr(entity, 'variant', None) != 'quick':
+                    continue
+                if not hasattr(entity, 'get_mode'):
+                    continue
+                mode = entity.get_mode()
+                if mode not in {'meteor', 'comet'}:
+                    continue
+                pre_speed = getattr(entity, '_pre_step_speed', None)
+                if pre_speed is None:
+                    continue
+                current_vx = body.velocity.x
+                current_vy = body.velocity.y
+                current_speed = (current_vx ** 2 + current_vy ** 2) ** 0.5
+                if current_speed <= 0:
+                    continue
+                target_speed = max(current_speed, pre_speed * 0.985)
+                scale = target_speed / current_speed
+                body.velocity = (current_vx * scale, current_vy * scale)
+
+            # Record trails for birds (after physics adjustments)
+            for b in birds:
+                body = getattr(b, 'body', None)
+                if body is None or getattr(b, 'removed', False):
+                    continue
+                try:
+                    b.trail_points.append((body.position.x, body.position.y))
+                    if len(b.trail_points) > TRAIL_MAX_POINTS:
+                        b.trail_points.pop(0)
                 except Exception:
                     pass
-                tnts.remove(t)
 
-        if not resolution_pending and bird_count <= 0 and not birds:
-            start_resolution_delay(resolution_focus or (camera.last_focus_x, camera.last_focus_y))
+            # Handle delayed spawns
+            # Handle delayed reserved spawns, but only create them once camera finished destruction
+            if spawn_reserved > 0:
+                # only count down the timer when camera is idle (not showing destruction)
+                if getattr(camera, 'state', None) == 'idle':
+                    spawn_timer -= dt
+                if spawn_timer <= 0:
+                    for _ in range(spawn_reserved):
+                        variant = random.choice(['normal', 'quick', 'heavy', 'exploder'])
+                        new_bird = create_bird(space, sling_pos, variant=variant)
+                        birds.append(new_bird)
+                        # only auto-assign active_bird if camera is not holding a destruction view
+                        if active_bird is None and getattr(camera, 'state', None) != 'destruction':
+                            active_bird = new_bird
+                    spawn_reserved = 0
 
-        if not resolution_pending and len(enemies) == 0:
-            start_resolution_delay(resolution_focus or (camera.last_focus_x, camera.last_focus_y))
-
-        if resolution_pending:
-            winloss_check_delay += dt
-            if winloss_check_delay >= winloss_check_duration:
-                finish_level(len(enemies) == 0)
-
-        # Update dragging state for the active bird
-        if active_bird is not None and active_bird.dragging:
-            mouse_pos = camera.screen_to_world(pygame.mouse.get_pos())
-            active_bird.update_drag(mouse_pos)
-
-        # Snapshot bird speed before physics runs so quick bird can preserve momentum in special modes.
-        for entity in birds:
-            body = getattr(entity, 'body', None)
-            if body is None:
-                continue
-            entity._pre_step_speed = (body.velocity.x ** 2 + body.velocity.y ** 2) ** 0.5
-
-        # decrement any per-bird launch grace timers
-        for b in birds:
-            if hasattr(b, 'launch_grace_remaining'):
-                try:
-                    b.launch_grace_remaining = max(0.0, b.launch_grace_remaining - dt)
-                except Exception:
-                    b.launch_grace_remaining = 0.0
-
-        # Update physics
-        space.step(dt)
-        motion_time += dt
-
-        # Fake rolling friction: only damp entities while they are actually touching ground.
-        for entity_list in (birds, blocks, enemies, tnts):
-            for entity in entity_list:
-                body = getattr(entity, 'body', None)
-                if body is None or body.body_type != pymunk.Body.DYNAMIC:
-                    continue
-                if not getattr(entity, 'on_ground', False):
-                    continue
-
-                vx, vy = body.velocity
-                body.velocity = (vx * ROLLING_FRICTION, vy)
-                body.angular_velocity *= ROLLING_FRICTION
-
-                if abs(body.velocity.x) < 1.0:
-                    body.velocity = (0, body.velocity.y)
-                if abs(body.angular_velocity) < 0.5:
-                    body.angular_velocity = 0
-
-        # Air drag and wind: only apply while airborne, and normal birds ignore both.
-        wind_x = math.sin(motion_time * 0.7) * WIND_STRENGTH
-        for entity_list in (birds, blocks, enemies, tnts):
-            for entity in entity_list:
-                body = getattr(entity, 'body', None)
-                if body is None or body.body_type != pymunk.Body.DYNAMIC:
-                    continue
-                if getattr(entity, 'on_ground', False):
-                    continue
-
-                if getattr(entity, 'variant', None) == 'normal':
-                    continue
-
-                if getattr(entity, 'variant', None) == 'quick' and hasattr(entity, 'should_ignore_air_drag') and entity.should_ignore_air_drag():
-                    continue
-
-                vx, vy = body.velocity
-                body.velocity = ((vx * AIR_DRAG) + (wind_x * dt), vy * AIR_DRAG)
-
-        # Quick bird momentum preservation: in meteor/comet mode, collisions should not bleed speed much.
-        for entity in birds:
-            body = getattr(entity, 'body', None)
-            if body is None or getattr(entity, 'variant', None) != 'quick':
-                continue
-            if not hasattr(entity, 'get_mode'):
-                continue
-            mode = entity.get_mode()
-            if mode not in {'meteor', 'comet'}:
-                continue
-            pre_speed = getattr(entity, '_pre_step_speed', None)
-            if pre_speed is None:
-                continue
-            current_vx = body.velocity.x
-            current_vy = body.velocity.y
-            current_speed = (current_vx ** 2 + current_vy ** 2) ** 0.5
-            if current_speed <= 0:
-                continue
-            target_speed = max(current_speed, pre_speed * 0.985)
-            scale = target_speed / current_speed
-            body.velocity = (current_vx * scale, current_vy * scale)
-
-        # Record trails for birds (after physics adjustments)
-        for b in birds:
-            body = getattr(b, 'body', None)
-            if body is None or getattr(b, 'removed', False):
-                continue
-            try:
-                b.trail_points.append((body.position.x, body.position.y))
-                if len(b.trail_points) > TRAIL_MAX_POINTS:
-                    b.trail_points.pop(0)
-            except Exception:
-                pass
-
-        # Handle delayed spawns
-        # Handle delayed reserved spawns, but only create them once camera finished destruction
-        if spawn_reserved > 0:
-            # only count down the timer when camera is idle (not showing destruction)
-            if getattr(camera, 'state', None) == 'idle':
-                spawn_timer -= dt
-            if spawn_timer <= 0:
-                for _ in range(spawn_reserved):
-                    variant = random.choice(['normal', 'quick', 'heavy', 'exploder'])
-                    new_bird = create_bird(space, sling_pos, variant=variant)
-                    birds.append(new_bird)
-                    # only auto-assign active_bird if camera is not holding a destruction view
-                    if active_bird is None and getattr(camera, 'state', None) != 'destruction':
-                        active_bird = new_bird
-                spawn_reserved = 0
-
-        # Only keep following launched birds; idle birds should let the camera settle back naturally
-        if active_bird is not None and active_bird.launched and getattr(active_bird, 'body', None) is not None:
-            if camera.follow_target is not active_bird:
-                camera.set_follow_target(active_bird)
-        elif active_bird is None:
-            camera.follow_target = None
-        camera.update(dt)
+            # Only keep following launched birds; idle birds should let the camera settle back naturally
+            if active_bird is not None and active_bird.launched and getattr(active_bird, 'body', None) is not None:
+                if camera.follow_target is not active_bird:
+                    camera.set_follow_target(active_bird)
+            elif active_bird is None:
+                camera.follow_target = None
+            camera.update(dt)
 
         # Clear the screen
         screen.fill((0, 0, 0))
-        screen.blit(gradient, (0, 0))
 
-        draw_world()
-        draw_debug_overlay()
-        draw_hud(screen, current_level, bird_count, len(enemies), score_manager.score)
+            
+        if game_state == "playing":
+            screen.blit(gradient, (0, 0))
+            draw_world()
+            draw_debug_overlay()
+            draw_hud(screen, current_level, bird_count, len(enemies), score_manager.score)
 
-        # Update the display
-        pygame.display.flip()
+            # Update the display
+            pygame.display.flip()
 
     pygame.quit()
 

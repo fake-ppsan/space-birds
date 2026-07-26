@@ -1,9 +1,10 @@
 import pymunk
 import os
 import pygame
+from core.constants import *
 
 pygame.mixer.init()  # Initialize the mixer module for sound playback
-launch_sound = pygame.mixer.Sound(os.path.join("space-birds", "assets", "sounds", "launch.wav"))
+launch_sound = pygame.mixer.Sound(os.path.join(SOUNDS, "launch.wav"))
 
 
 class Bird:
