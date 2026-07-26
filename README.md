@@ -29,6 +29,7 @@ A physics-based destruction game inspired by Angry Birds, built from scratch in 
 | R | Restart level |
 | Esc | Exit level |
 | Enter | Continue after winning |
+| E | Special ability for birds |
 
 ---
 
@@ -48,9 +49,10 @@ A physics-based destruction game inspired by Angry Birds, built from scratch in 
 
 ## Current Version
 
-**v1.0.0 – First Public Prototype**
+**v1.0.1 – Asset path hotfix**
 
-This release establishes the core gameplay loop. Future updates will introduce the planned space mechanics, additional birds, planets, a level editor, and more polished content.
+This release fixes path error while loading assets.
+No gameplay was added
 
 ---
 
@@ -76,6 +78,10 @@ This release establishes the core gameplay loop. Future updates will introduce t
 🟢 Active Development
 
 Space Birds is an ongoing personal project and will continue to receive updates.
+
+🔴 Active Issues
+
+Launching program through file explorer returns a path error. This bug only affects file explorer and IDLE, VS Code still runs this program. For the while being, **PLEASE USE VS CODE TO LAUNCH THE PROGRAM**
 
 ---
 
