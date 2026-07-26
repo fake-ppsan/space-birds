@@ -49,10 +49,26 @@ A physics-based destruction game inspired by Angry Birds, built from scratch in 
 
 ## Current Version
 
-**v1.0.1 – Asset path hotfix**
+**v2.0.0-alpha1 – UI Framework**
 
-This release fixes path error while loading assets.
-No gameplay was added
+Started development of the V2.0.0 user interface system.
+
+Changes:
+- Added reusable Button class with:
+  - Hover color interpolation
+  - Hover scaling animation
+  - Press animation
+  - Callback support
+- Added generic Menu base class.
+- Implemented Main Menu.
+- Implemented Pause Menu.
+- Added menu state management.
+- Replaced ESC quit with pause functionality.
+- Added menu navigation architecture for future menus.
+- Fixed asset loading issues by correcting path handling.
+- Fixed restart/next-level menu reappearing by introducing a launch flag.
+
+This commit lays the foundation for the complete UI overhaul planned for V2.0.0.
 
 ---
 
@@ -78,10 +94,6 @@ No gameplay was added
 🟢 Active Development
 
 Space Birds is an ongoing personal project and will continue to receive updates.
-
-🔴 Active Issues
-
-Launching program through file explorer returns a path error. This bug only affects file explorer and IDLE, VS Code still runs this program. For the while being, **PLEASE USE VS CODE TO LAUNCH THE PROGRAM**
 
 ---
 
