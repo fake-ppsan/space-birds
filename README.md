@@ -92,9 +92,9 @@ This commit lays the foundation for the complete UI overhaul planned for V2.0.0.
 
 ## Project Status
 
-🟢 Active Development
+🟡 Development Halted
 
-Space Birds is an ongoing personal project and will continue to receive updates.
+This projects development has been halted for a while due to personal reasons
 
 ---
 
